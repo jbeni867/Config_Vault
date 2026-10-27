@@ -1113,21 +1113,196 @@
   :config
   (yas-global-mode 1))
 
-;; (if (eq system-type 'windows-nt)
-;;     (progn
-;;       ;; Windows setup: Use PowerShell Core (pwsh)
-;;       (setq explicit-shell-file-name "powershell")
-;;       (setq explicit-powershell-args '("-NoLogo"))
-      
-;;       ;; Set pwsh for background shell commands
-;;       (setq shell-file-name "powershell")
-;;       (setq shell-command-switch "-Command"))
-      
-;;   ;; Non-Windows setup (Linux/macOS fallback)
-;;   (progn
-;;     (setq explicit-shell-file-name "/bin/bash")
-;;     (setq shell-file-name "/bin/bash")
-;;     (setq shell-command-switch "-c")))
+(require 'cl-lib)
+
+(defun void/terminal-no-line-numbers ()
+  (display-line-numbers-mode -1))
+
+(dolist (hook '(shell-mode-hook eshell-mode-hook vterm-mode-hook))
+  (add-hook hook #'void/terminal-no-line-numbers))
+
+(defun void/vterm-copy-state ()
+  "Synchronize Evil with explicit vterm copy mode."
+  (if vterm-copy-mode
+      (evil-normal-state)
+    (evil-emacs-state)))
+
+(defun void/vterm-resume-input ()
+  "Leave read-only copy mode and resume terminal input."
+  (interactive)
+  (vterm-copy-mode -1))
+
+(use-package vterm
+  :if (and (memq system-type '(darwin gnu/linux))
+           (bound-and-true-p module-file-suffix))
+  :commands vterm
+  :custom
+  (vterm-max-scrollback 10000)
+  (vterm-kill-buffer-on-exit nil)
+  :config
+  ;; Emacs state bypasses Evil's insert bindings, including Escape.
+  ;; This runs after evil-collection's deferred vterm setup.
+  (with-eval-after-load 'evil-collection-vterm
+    (evil-set-initial-state 'vterm-mode 'emacs))
+  (evil-set-initial-state 'vterm-mode 'emacs)
+  (add-hook 'vterm-mode-hook #'evil-emacs-state)
+  (add-hook 'vterm-copy-mode-hook #'void/vterm-copy-state)
+  (define-key vterm-mode-map (kbd "<escape>") #'vterm-send-escape)
+  (define-key vterm-mode-map (kbd "C-y") #'vterm-yank)
+  (define-key vterm-mode-map (kbd "C-q") #'vterm-send-next-key)
+  (evil-define-key 'normal vterm-copy-mode-map
+    (kbd "i") #'void/vterm-resume-input))
+
+(defun void/powershell-executable ()
+  "Find the preferred native Windows interactive shell."
+  (or (executable-find "pwsh.exe")
+      (executable-find "powershell.exe")
+      (user-error "Install PowerShell (pwsh.exe) or add powershell.exe to PATH")))
+
+(when (eq system-type 'windows-nt)
+  (require 'shell)
+  ;; Do not change shell-file-name: background commands may need cmd/sh.
+  (setq explicit-shell-file-name
+        (or (executable-find "pwsh.exe")
+            (executable-find "powershell.exe")))
+  ;; shell.el selects argument variables using the executable basename.
+  (setq explicit-pwsh.exe-args '("-NoLogo" "-NoExit" "-Command" "-")
+        explicit-powershell.exe-args '("-NoLogo" "-NoExit" "-Command" "-")))
+
+(defvar-local void/terminal-session nil
+  "Non-nil in project terminal buffers managed by this configuration.")
+
+(defun void/terminal-directory ()
+  "Return the full local project root, or the current directory."
+  (when (file-remote-p default-directory)
+    (user-error "Project terminal launchers support local directories only"))
+  (file-name-as-directory
+   (file-truename
+    (or (and (fboundp 'projectile-project-root)
+             (projectile-project-root))
+        default-directory))))
+
+(defun void/terminal-show (buffer)
+  "Select BUFFER in the shared bottom terminal pane."
+  (select-window
+   (display-buffer buffer
+                   '((display-buffer-in-side-window)
+                     (side . bottom) (slot . 0) (window-height . 0.33)))))
+
+(defun void/terminal-open (kind &optional fresh)
+  "Open or reuse a project session of KIND; FRESH creates another."
+  (let* ((default-directory (void/terminal-directory))
+         (name (format "*%s:%s*" kind default-directory))
+         (existing (and (not fresh) (get-buffer name))))
+    (when (and existing
+               (not (or (with-current-buffer existing
+                          (derived-mode-p 'eshell-mode))
+                        (process-live-p (get-buffer-process existing)))))
+      (with-current-buffer existing
+        (rename-buffer (generate-new-buffer-name (concat name " [exited]"))))
+      (setq existing nil))
+    (if existing
+        (void/terminal-show existing)
+      (setq name (generate-new-buffer-name name))
+      (pcase kind
+        ('eshell
+         (require 'eshell)
+         (let ((eshell-buffer-name name))
+           (save-window-excursion (eshell t))))
+        ('shell
+         (require 'shell)
+         (when (eq system-type 'windows-nt)
+           (setq explicit-shell-file-name (void/powershell-executable)))
+         (save-window-excursion (shell name)))
+        (_
+         (unless (and (memq system-type '(darwin gnu/linux))
+                      (bound-and-true-p module-file-suffix))
+           (user-error "vterm needs macOS/Linux and Emacs modules; use SPC a s"))
+         (condition-case err
+             (require 'vterm)
+           (error (user-error "vterm unavailable: %s. Check build prerequisites; SPC a s opens shell"
+                              (error-message-string err))))
+         (let ((vterm-shell
+                (if (memq kind '(pi claude))
+                    (shell-quote-argument
+                     (or (executable-find (symbol-name kind))
+                         (user-error "Install %s and expose it on Emacs PATH" kind)))
+                  (or (getenv "SHELL") shell-file-name))))
+           (save-window-excursion (vterm name)))))
+      (with-current-buffer name
+        (setq-local void/terminal-session t))
+      (void/terminal-show (get-buffer name)))))
+
+(defun void/project-terminal (&optional fresh)
+  "Open the project terminal; with prefix FRESH open an additional one."
+  (interactive "P")
+  (void/terminal-open (if (eq system-type 'windows-nt) 'shell 'terminal) fresh))
+
+(defun void/project-terminal-new ()
+  "Create an additional project terminal."
+  (interactive)
+  (void/project-terminal t))
+
+(defun void/project-shell ()
+  "Open the ordinary project shell."
+  (interactive)
+  (void/terminal-open 'shell))
+
+(defun void/project-eshell ()
+  "Open the project Eshell."
+  (interactive)
+  (void/terminal-open 'eshell))
+
+(defun void/terminal-select ()
+  "Choose a managed embedded session, including retained output."
+  (interactive)
+  (let ((names (cl-loop for buffer in (buffer-list)
+                        when (buffer-local-value 'void/terminal-session buffer)
+                        collect (buffer-name buffer))))
+    (unless names (user-error "No embedded sessions yet; use SPC a t"))
+    (void/terminal-show (get-buffer (completing-read "Session: " names nil t)))))
+
+(defun void/project-ai (tool)
+  "Launch TOOL in a project vterm or native Windows Terminal tab."
+  (if (eq system-type 'windows-nt)
+      (let* ((default-directory (void/terminal-directory))
+             (terminal (or (executable-find "wt.exe")
+                           (user-error "Install Windows Terminal and enable wt.exe on PATH")))
+             (program (or (executable-find tool)
+                          (user-error "Install %s and expose it on Emacs PATH" tool)))
+             (powershell (void/powershell-executable))
+             ;; Use a PowerShell literal, never interpolate project paths as code.
+             (command (concat "& '" (replace-regexp-in-string "'" "''" program t t) "'")))
+        (make-process :name (concat "launch-" tool) :buffer nil :noquery t
+                      :command (list terminal "-w" "0" "new-tab"
+                                     "--startingDirectory" default-directory
+                                     powershell "-NoLogo" "-NoExit" "-Command" command)
+                      :sentinel (lambda (process event)
+                                  (when (and (memq (process-status process) '(exit signal))
+                                             (/= (process-exit-status process) 0))
+                                    (message "Windows Terminal launcher failed: %s" event))))
+        (message "Opened %s in Windows Terminal; external tabs are not tracked" tool))
+    (void/terminal-open (intern tool))))
+
+(defun void/project-pi ()
+  "Launch or revisit project Pi."
+  (interactive)
+  (void/project-ai "pi"))
+
+(defun void/project-claude ()
+  "Launch or revisit project Claude Code."
+  (interactive)
+  (void/project-ai "claude"))
+
+(void/leader-keys
+  "a"  '(:ignore t :which-key "terminals / AI")
+  "at" '(void/project-terminal :which-key "project terminal")
+  "an" '(void/project-terminal-new :which-key "new terminal")
+  "as" '(void/project-shell :which-key "ordinary shell")
+  "ae" '(void/project-eshell :which-key "eshell")
+  "ab" '(void/terminal-select :which-key "choose session")
+  "ap" '(void/project-pi :which-key "Pi")
+  "ac" '(void/project-claude :which-key "Claude Code"))
 
 (use-package restclient
   :init
