@@ -55,10 +55,10 @@
 
   ;; macOS/Linux GUI Emacs may not inherit the login shell environment, so
   ;; import the executable path and related variables from the login shell.
-  (use-package exec-path-from-shell
-    :ensure t
-    :config
-    (when (memq system-type '(darwin gnu/linux))
+  (when (memq system-type '(darwin gnu/linux))
+    (use-package exec-path-from-shell
+      :ensure t
+      :config
       (setq exec-path-from-shell-arguments '("-i" "-l"))
       (exec-path-from-shell-copy-envs
        '("PATH"
@@ -125,11 +125,20 @@
 ** Adding Package Repositories
 #+begin_src emacs-lisp
   (require 'package)
+
+  ;; Git for Windows GPG expects /c/... instead of C:/... for --homedir.
+  (when (and (eq system-type 'windows-nt)
+             (file-equal-p (executable-find "gpg") "C:/Program Files/Git/usr/bin/gpg.exe")
+             (string-match "^[A-Za-z]:/" package-gnupghome-dir))
+    (setq package-gnupghome-dir
+          (concat "/" (downcase (substring package-gnupghome-dir 0 1))
+                  (substring package-gnupghome-dir 2))))
+
   (setq package-archives '(("melpa" . "https://melpa.org/packages/")
   			 ("org" . "https://orgmode.org/elpa/")
   			 ("elpa" . "https://elpa.gnu.org/packages/")))
 
-  (package-initialize)
+  (package-read-all-archive-contents)
   (unless package-archive-contents
     (package-refresh-contents))
 
