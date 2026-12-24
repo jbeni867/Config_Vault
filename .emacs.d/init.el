@@ -369,6 +369,12 @@
   ;; Use Dirvish whenever Dired is opened.
   (dirvish-override-dired-mode)
 
+  :config
+  ;; Evil's normal-state yank takes precedence over ordinary local keys.
+  (keymap-set dirvish-mode-map "y" #'dirvish-yank-menu)
+  (with-eval-after-load 'evil
+    (evil-define-key* 'normal dirvish-mode-map "y" #'dirvish-yank-menu))
+
   :custom
   ;; Information displayed alongside files.
   (dirvish-attributes
@@ -492,6 +498,10 @@
     (let ((lsp-keymap-prefix prefix))
       (lsp-enable-which-key-integration t))))
 
+(use-package yaml-mode
+  :ensure t
+  :mode ("\\.ya?ml\\'" . yaml-mode))
+
 (use-package markdown-mode
   :mode (("\\.md\\'" . markdown-mode)
          ("\\.markdown\\'" . markdown-mode))
@@ -519,12 +529,15 @@
           ("Splendor" . "splendor.css")
           ("Modest"   . "modest.css")))
 
+  ;; Encode local paths for the browser, including spaces and Windows drives.
+  (require 'browse-url)
+  (defun my-markdown-css-url (file)
+    "Return a file URL for the local stylesheet FILE."
+    (browse-url-file-url (expand-file-name file my-markdown-css-directory)))
+
   ;; Default theme: GitHub.
   (setq markdown-css-paths
-        (list
-         (expand-file-name
-          "github-markdown.css"
-          my-markdown-css-directory)))
+        (list (my-markdown-css-url "github-markdown.css")))
 
   (defun my-markdown-select-css ()
     "Select the CSS theme for the current Markdown buffer."
@@ -552,7 +565,7 @@
                     css-file))
 
       ;; Make the selection specific to this Markdown buffer.
-      (setq-local markdown-css-paths (list css-file))
+      (setq-local markdown-css-paths (list (my-markdown-css-url css-file)))
 
       ;; Immediately refresh an active live preview.
       (when (bound-and-true-p markdown-live-preview-mode)
