@@ -1304,6 +1304,21 @@
   "ap" '(void/project-pi :which-key "Pi")
   "ac" '(void/project-claude :which-key "Claude Code"))
 
+(use-package agent-shell
+  :ensure t
+  :bind
+  (("C-c a a" . agent-shell)
+   ("C-c a r" . agent-shell-send-region)
+   ("C-c a f" . agent-shell-send-current-file)
+   ("C-c a s" . agent-shell-switch-buffer)
+   ("C-c a n" . agent-shell-new-shell))
+  :custom
+  (agent-shell-session-restore-verbosity 'full)
+  (agent-shell-context-sources nil)
+  :config
+  (with-eval-after-load 'evil
+    (evil-set-initial-state 'agent-shell-mode 'emacs)))
+
 (use-package restclient
   :init
   (void/leader-keys
