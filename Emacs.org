@@ -1244,12 +1244,13 @@ conditional on the host if they interfere with shell-mode.
 | Key     | Action                              |
 |---------+-------------------------------------|
 | SPC a t | Open/reuse project terminal          |
-| SPC a n | New additional project terminal      |
-| SPC a s | Open/reuse ordinary shell            |
-| SPC a e | Open/reuse Eshell                    |
-| SPC a b | Choose embedded session              |
+| SPC a n | Start a new project session          |
+| SPC a b | Switch embedded session              |
 | SPC a p | Open/reuse Pi (external on Windows)  |
 | SPC a c | Open/reuse Claude (external Windows) |
+
+Use =M-x void/project-shell= for an ordinary project shell, including when
+vterm is unavailable, or =M-x void/project-eshell= for project Eshell.
 
 In vterm, =C-c C-t= enters read-only copy mode. Use Evil motions, =v= and
 =y= to select/copy; =i= or =C-c C-t= returns to terminal input. Escape goes
@@ -1385,10 +1386,10 @@ these interactive checks on each target machine after loading the config:
           (_
            (unless (and (memq system-type '(darwin gnu/linux))
                         (bound-and-true-p module-file-suffix))
-             (user-error "vterm needs macOS/Linux and Emacs modules; use SPC a s"))
+             (user-error "vterm needs macOS/Linux and Emacs modules; use M-x void/project-shell"))
            (condition-case err
                (require 'vterm)
-             (error (user-error "vterm unavailable: %s. Check build prerequisites; SPC a s opens shell"
+             (error (user-error "vterm unavailable: %s. Use M-x void/project-shell"
                                 (error-message-string err))))
            (let ((vterm-shell
                   (if (memq kind '(pi claude))
@@ -1465,10 +1466,8 @@ these interactive checks on each target machine after loading the config:
   (void/leader-keys
     "a"  '(:ignore t :which-key "terminals / AI")
     "at" '(void/project-terminal :which-key "project terminal")
-    "an" '(void/project-terminal-new :which-key "new terminal")
-    "as" '(void/project-shell :which-key "ordinary shell")
-    "ae" '(void/project-eshell :which-key "eshell")
-    "ab" '(void/terminal-select :which-key "choose session")
+    "an" '(void/project-terminal-new :which-key "new session")
+    "ab" '(void/terminal-select :which-key "switch session")
     "ap" '(void/project-pi :which-key "Pi")
     "ac" '(void/project-claude :which-key "Claude Code"))
 #+end_src
