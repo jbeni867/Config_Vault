@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+#
+# Turns off all monitors on GNOME Wayland without explicitly
+# locking the session or suspending the system. Restores display
+# power when keyboard or mouse activity is detected.
+#
+# Dependencies: Bash, busctl, awk, GNOME Mutter
+
+# Verify environment compatibility
+if [[ "$OSTYPE" != linux* ||
+      "$XDG_SESSION_TYPE" != "wayland" ||
+      "$XDG_CURRENT_DESKTOP" != *GNOME* ]]; then
+    echo "monitors-off requires GNOME on Wayland." >&2
+    exit 1
+fi
+
+# Verify required dependencies
+for dependency in busctl awk; do
+    if ! command -v "$dependency" >/dev/null 2>&1; then
+        echo "Missing dependency: $dependency" >&2
+        exit 1
+    fi
+done
+
+(
+    set_monitor_power() {
+        busctl --user set-property org.gnome.Mutter.DisplayConfig \
+            /org/gnome/Mutter/DisplayConfig \
+            org.gnome.Mutter.DisplayConfig PowerSaveMode i "$1"
+    }
+
+    # Restore displays when the script exits
+    trap 'set_monitor_power 0' EXIT
+
+    # Allow time to release the keyboard shortcut
+    sleep 1
+
+    # Turn off displays
+    set_monitor_power 3 || exit 1
+
+    # Wait for mouse or keyboard activity
+    while true; do
+        sleep 0.2
+
+        idle=$(busctl --user call org.gnome.Mutter.IdleMonitor \
+            /org/gnome/Mutter/IdleMonitor/Core \
+            org.gnome.Mutter.IdleMonitor GetIdletime | awk '{print $2}')
+
+        [[ -z "$idle" ]] && break
+        (( idle < 500 )) && break
+    done
+)
