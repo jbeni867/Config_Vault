@@ -164,7 +164,7 @@
   (visual-fill-column-mode 1))
 
 (defun void/org-mode-setup ()
-  (org-indent-mode)
+  (electric-indent-local-mode 1)
   (variable-pitch-mode 1)
   (visual-line-mode 1))
 
@@ -323,6 +323,74 @@
 (use-package org
   :hook (org-mode . void/org-mode-setup)
   :config
+  (setq org-startup-indented t
+        org-adapt-indentation nil
+        org-list-allow-alphabetical t
+        org-special-ctrl-a/e t
+        org-special-ctrl-k t)
+
+  (defun void/org-insert-child-item ()
+    "Append a child to the current list item without splitting its text."
+    (interactive)
+    (let ((element (org-element-at-point))
+          (org-M-RET-may-split-line '((item . nil))))
+      (unless (and (memq (org-element-type element) '(item paragraph))
+                   (org-element-lineage element '(item) t)
+                   (not (org-element-lineage element '(drawer special-block quote-block
+                                                       center-block dynamic-block))))
+        (user-error "Place point on a list item or its text"))
+      (atomic-change-group
+        (end-of-line)
+        (when (save-excursion (beginning-of-line) (looking-at-p (concat org-list-full-item-re "$")))
+          (user-error "Add item text first"))
+        (unless (org-insert-item) (user-error "Cannot insert here"))
+        (org-indent-item))))
+
+  (defun void/org-normalize-list-indentation (beg end)
+    "Align list paragraphs in the region or up to the next heading.
+  Leave bullets, blank lines and non-paragraph elements alone."
+    (interactive (if (use-region-p) (list (region-beginning) (region-end))
+                   (list nil nil)))
+    (save-excursion
+      (save-restriction
+        ;; Parse whole sections so a selection inside a block retains context.
+        (let ((start (if beg (progn (goto-char beg) (line-beginning-position))
+                       (point-min))))
+          (unless (org-before-first-heading-p) (org-back-to-heading t))
+          (let ((top (if (org-before-first-heading-p) (point-min) (point))))
+            (when end (goto-char end))
+            (outline-next-heading)
+            (narrow-to-region top (point)))
+          (let (edits)
+            (org-element-map (org-element-parse-buffer 'element) 'paragraph
+              (lambda (paragraph)
+                (let ((item (org-element-property :parent paragraph)))
+                  (when (eq (org-element-type item) 'item)
+                    (goto-char (org-element-property :begin item))
+                    (back-to-indentation)
+                    (forward-char (length (org-element-property :bullet item)))
+                    (let ((column (current-column))
+                          (first (line-beginning-position)))
+                      (goto-char (org-element-property :post-affiliated paragraph))
+                      (beginning-of-line)
+                      (while (< (point) (min (or end (point-max))
+                                             (org-element-property :end paragraph)))
+                        (when (and (>= (point) start) (> (point) first)
+                                   (not (looking-at-p "[ \t]*$"))
+                                   (/= (current-indentation) column))
+                          (push (cons (point) column) edits))
+                        (forward-line))))))
+              nil nil '(drawer special-block quote-block center-block dynamic-block
+                        footnote-definition))
+            ;; Work backwards so changing whitespace preserves parsed positions.
+            (atomic-change-group
+              (dolist (edit edits)
+                (goto-char (car edit))
+                (indent-line-to (cdr edit)))))))))
+
+  (define-key org-mode-map (kbd "C-c j") #'void/org-insert-child-item)
+  (define-key org-mode-map (kbd "C-c i") #'void/org-normalize-list-indentation)
+
   (setq org-ellipsis " ▾")
   (setq org-agenda-start-with-log-mode t)
   (setq org-log-done 'time)
