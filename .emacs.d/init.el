@@ -1339,7 +1339,27 @@
   (agent-shell-context-sources nil)
   :config
   (with-eval-after-load 'evil
-    (evil-set-initial-state 'agent-shell-mode 'emacs)))
+    (evil-set-initial-state 'agent-shell-mode 'normal)
+
+    (defun my/agent-shell-return ()
+      (interactive)
+      (if (eq (get-char-property (point) 'keymap)
+              agent-shell-ui-fragment-map)
+          (agent-shell-ui-toggle-fragment)
+        (call-interactively #'shell-maker-submit)))
+
+    (defun my/agent-shell-tab ()
+      (interactive)
+      (if (eq (get-char-property (point) 'keymap)
+              agent-shell-ui-fragment-map)
+          (agent-shell-ui-toggle-fragment)
+        (call-interactively #'agent-shell-next-item)))
+
+    (evil-define-key 'normal agent-shell-mode-map
+      (kbd "RET")      #'my/agent-shell-return
+      (kbd "<return>") #'my/agent-shell-return
+      (kbd "TAB")      #'my/agent-shell-tab
+      (kbd "<tab>")    #'my/agent-shell-tab)))
 
 (use-package restclient
   :init
