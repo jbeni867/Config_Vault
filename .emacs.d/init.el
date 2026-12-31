@@ -1345,14 +1345,14 @@
       (interactive)
       (if (eq (get-char-property (point) 'keymap)
               agent-shell-ui-fragment-map)
-          (agent-shell-ui-toggle-fragment)
-        (call-interactively #'shell-maker-submit)))
+          (call-interactively #'agent-shell-ui-toggle-fragment)
+        (call-interactively #'agent-shell-submit)))
 
     (defun my/agent-shell-tab ()
       (interactive)
       (if (eq (get-char-property (point) 'keymap)
               agent-shell-ui-fragment-map)
-          (agent-shell-ui-toggle-fragment)
+          (call-interactively #'agent-shell-ui-toggle-fragment)
         (call-interactively #'agent-shell-next-item)))
 
     (evil-define-key 'normal agent-shell-mode-map
